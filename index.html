@@ -771,14 +771,23 @@
         </div>
         <div class="sx-card"><h4>Staff insights <span class="sx-lock">PIN</span></h4>
           <div class="row2">
-            <label>Current PIN <input type="password" id="insCur" inputmode="numeric" maxlength="8" style="width:90px" autocomplete="off"></label>
-            <label>New PIN <input type="password" id="insNew" inputmode="numeric" maxlength="8" style="width:90px" autocomplete="off"></label>
+            <label>Current PIN <input type="password" id="insCur" inputmode="numeric" maxlength="12" style="width:110px" autocomplete="off"></label>
+            <label>New PIN <input type="password" id="insNew" inputmode="numeric" maxlength="12" style="width:110px" autocomplete="off" placeholder="6–12 digits"></label>
             <button class="btn ghost" id="insChange">Change PIN</button>
             <button class="btn ghost" id="insLockPc">Lock on this PC</button>
             <span class="hint" id="insMsg"></span>
           </div>
           <p class="hint"><b id="insState"></b></p>
-          <p class="hint" id="insWarn" hidden style="color:#ffb59e"><b>⚠ This is still the PIN MRI Assist came with.</b> Anyone with a copy of the extension could work it out – change it above (every board follows).</p>
+          <p class="hint" id="insWarn" hidden style="color:#ffb59e"><b>⚠ No PIN is set yet.</b> Staff insights, the client change log and who's watching stay locked until you set one above (6–12 digits – every board follows).</p>
+        </div>
+        <div class="sx-card"><h4>Someone's data <span class="sx-lock">PIN</span></h4>
+          <div class="row2">
+            <label>Person <select id="fgWho" style="min-width:170px"></select></label>
+            <button class="btn ghost" id="fgGo">Delete their data</button>
+            <span class="hint" id="fgMsg"></span>
+          </div>
+          <p class="hint">For a leaver, or when someone asks (UK GDPR): removes their points, day-by-day activity, monthly scores and badges on every board, and stops counting them. It can't be undone.</p>
+          <div class="row2"><label>Keep monthly staff scores for <input type="number" id="fgKeep" min="1" max="120" style="width:70px"> months</label><span class="hint" id="fgKeepMsg">Older months and their badges are removed by themselves – agree the period with the Data Protection Lead.</span></div>
         </div>
       </section>
       <section class="sx-tab" data-t="updates">
@@ -873,7 +882,7 @@
 </dialog>
 <dialog id="insPin" class="insp">
   <h3>Private – enter PIN</h3>
-  <div class="row2"><input type="password" id="insPinVal" inputmode="numeric" maxlength="8" autocomplete="off" style="width:150px;font-size:20px;letter-spacing:.3em"></div>
+  <div class="row2"><input type="password" id="insPinVal" inputmode="numeric" maxlength="12" autocomplete="off" style="width:150px;font-size:20px;letter-spacing:.3em"></div>
   <div class="row2"><label><input type="checkbox" id="insPinKeep" style="width:auto"> keep this PC unlocked</label></div>
   <p class="hint" id="insPinMsg" style="color:#ff9a9a"></p>
   <div class="row2" style="justify-content:flex-end"><button class="btn ghost" id="insPinCancel">Cancel</button><button class="btn" id="insPinGo">Open</button></div>
@@ -936,7 +945,7 @@
   window.MRIPeriod = { WD, iso, add, holidays: (y) => [...holidays(y)].sort(), isWork, workingDay, periodOf, closeDay, startDay, now, workDays, nice, label };
 })();
 
-window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin","version":"2.50.1"};
+window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin","version":"2.52.10"};
 // MRI Assist – the VIEW-ONLY board: the leaderboard as a normal web page that anyone with the link can watch – nothing to
 // install, no sign-in, nothing to click into. The PC that reads MRI (the TV) puts this page on a GitHub Pages site together
 // with the board's figures, ENCRYPTED. The key is in the link, after the "#", which a browser never sends anywhere, so the
@@ -2694,23 +2703,32 @@ window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin"
     insState(); $("insMsg").textContent = "";
     { const g = window.BoardSync?.get() || {}; $("syRepo").value = g.repo || ""; $("syToken").value = ""; $("syToken").placeholder = g.hasToken ? "saved – leave blank to keep it" : "github_pat_…"; $("syRole").value = g.role || "off"; $("syName").value = g.name || ""; }
     vlFill(); $("vlState").textContent = vlStatus(); window.ViewWatch?.open();
+    try { fgFill(); } catch (_) {}
     { const W = ptCfg(); for (const k of ["r", "b", "k", "p", "c", "x", "u4"]) $("pt_" + k).value = W[k]; $("pt_bonus").checked = W.bonus !== false; const sn = contribPending() ? contribResetAt : contrib?.since; $("ptSince").textContent = sn ? new Date(sn).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "the next update"; $("ptResetMsg").textContent = ""; }
     $("sAct").value = schedule.activitySecs || 20;
     $("sLive").checked = !!schedule.live; $("sLiveMins").value = schedule.pollSecs || 20; $("sChime").checked = !!prefs.chime; $("sTotal").value = prefs.totalTarget || ""; $("sRound").value = prefs.roundMins ?? 15; $("sCards").checked = !!prefs.cards; $("sXmas").checked = prefs.theme === "christmas";
     fillDiag(); clearInterval(fillDiag.t); fillDiag.t = setInterval(() => { if ($("dlg").open) fillDiag(); else clearInterval(fillDiag.t); }, 3000);
     $("dlg").showModal();
   };
-  // the points recheck (content.js, 2.50.1): who had points taken off, and why – in ⚙'s health report and, once, in the change log
+  // the points recheck (content.js, 2.50.1) and the bulk check (2.50.2): who had points taken off, and why – in ⚙'s health report
+  // and, once each, in the change log
+  const goneBadges = (u) => { const rev = badgesD?.revoked || {}; return rev[u]?.length ? ` · badges gone: ${rev[u].map((id) => { const d = badgesD?.defs?.find((y) => y.id === id.split("@")[0]); return d ? badgeName(d, id.split("@")[1]) : id; }).join(", ")}` : ""; };
   function recheckLines(W = ptCfg()) {
     const rc = contrib?.recheck; if (!rc?.at) return [];
     const rows = Object.entries(rc.removed || {}).map(([u, o]) => { const pts = Math.round(W.p * (o.p || 0) + W.x * (o.x || 0) + (W.bonus ? (o.p1 || 0) + 2 * (o.p2 || 0) : 0)) + Math.ceil((o.u || 0) / Math.max(1, Number(W.u4) || 4)); return { u, o, pts }; }).filter((x) => x.pts > 0 && isPerson(x.u)).sort((a, b) => b.pts - a.pts);
-    const rev = badgesD?.revoked || {};
     return [`  Points recheck ${new Date(rc.at).toLocaleString("en-GB")} – every day since points started looked at again (${rc.jobs} jobs): supplier invoice lines aren't pricing, a save after invoicing isn't clearing. ${rows.length ? "Taken off:" : "Nothing needed taking off."}`,
-      ...rows.map((x) => `    ${person(contrib?.names?.[x.u] || x.u)}: −${fmtN(x.pts)} pts (${[x.o.p ? `${x.o.p} "priced" that were supplier invoice lines` : "", x.o.x ? `${x.o.x} "cleared" on jobs already invoiced` : "", x.o.u < 0 ? `now ${-x.o.u} other updates` : ""].filter(Boolean).join(", ")})${rev[x.u]?.length ? ` · badges gone: ${rev[x.u].map((id) => { const d = badgesD?.defs?.find((y) => y.id === id.split("@")[0]); return d ? badgeName(d, id.split("@")[1]) : id; }).join(", ")}` : ""}`)];
+      ...rows.map((x) => `    ${person(contrib?.names?.[x.u] || x.u)}: −${fmtN(x.pts)} pts (${[x.o.p ? `${x.o.p} "priced" that were supplier invoice lines` : "", x.o.x ? `${x.o.x} "cleared" on jobs already invoiced` : "", x.o.u < 0 ? `now ${-x.o.u} other updates` : ""].filter(Boolean).join(", ")})${goneBadges(x.u)}`)];
   }
-  function noteRecheck() { // (once per recheck, into this board's change log)
-    const rc = contrib?.recheck; if (!rc?.at || localStorage.getItem("recheckLogged") === String(rc.at)) return;
-    localStorage.setItem("recheckLogged", String(rc.at)); for (const l of recheckLines()) logChange("board", "Points recheck", l.trim());
+  function bulkLines(W = ptCfg()) {
+    const bc = contrib?.bulkcheck; if (!bc?.at) return [];
+    const rows = Object.entries(bc.removed || {}).map(([u, o]) => ({ u, o, pts: ptsOf({ r: 0, b: 0, k: 0, p: 0, p1: 0, p2: 0, c: 0, c1: 0, c2: 0, x: 0, u: 0, ...o }, W) })).filter((x) => x.pts > 0 && isPerson(x.u)).sort((a, b) => b.pts - a.pts);
+    const what = (o) => ACTS.filter((k) => o[k] > 0).map((k) => `${o[k]} ${o[k] === 1 ? ACT_ONE[k] || ACT_NAME[k] : ACT_NAME[k]}`).join(", ");
+    return [`  Bulk check ${new Date(bc.at).toLocaleString("en-GB")} – every day since points started counted again: saves hopping across 3 or more jobs within seconds of each other (uploads, bulk updates, invoicing runs, screens that save several jobs at once) don't count. ${rows.length ? "Taken off:" : "Nothing needed taking off."}`,
+      ...rows.map((x) => `    ${person(contrib?.names?.[x.u] || x.u)}: −${fmtN(x.pts)} pts (${what(x.o)} in bulk saves)${goneBadges(x.u)}`)];
+  }
+  function noteRecheck() { // (once per check, into this board's change log)
+    const rc = contrib?.recheck; if (rc?.at && localStorage.getItem("recheckLogged") !== String(rc.at)) { localStorage.setItem("recheckLogged", String(rc.at)); for (const l of recheckLines()) logChange("board", "Points recheck", l.trim()); }
+    const bc = contrib?.bulkcheck; if (bc?.at && localStorage.getItem("bulkcheckLogged") !== String(bc.at)) { localStorage.setItem("bulkcheckLogged", String(bc.at)); for (const l of bulkLines()) logChange("board", "Bulk check", l.trim()); }
   }
   setInterval(() => { try { noteRecheck(); } catch (_) {} }, 30000);
   // plain-text health report, so problems can be copied into a chat
@@ -2740,11 +2758,12 @@ window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin"
       ...(() => {
         const W = ptCfg(), st = contrib?.stats || {}, today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
         const aud = contrib?.audit?.[today] || {}, sn = contribPending() ? contribResetAt : contrib?.since;
-        const jobsOf = (u) => { const a = aud[String(u).toLowerCase()] || {}; const parts = ["r", "b", "k", "p", "c", "x", "u"].filter((k) => a[k]?.length).map((k) => `${ACT_NAME[k]}: ${a[k].slice(0, 12).join(", ")}${a[k].length > 12 ? " +" + (a[k].length - 12) + " more" : ""}`); const bulk = ACTS.filter((k) => a.bulk?.[k]).map((k) => `${a.bulk[k]} ${a.bulk[k] === 1 ? ACT_ONE[k] || ACT_NAME[k] : ACT_NAME[k]}`); return (parts.length ? "\n       today – " + parts.join("; ") : "") + (bulk.length ? "\n       not counted (bulk: more than 20 jobs saved back to back within seconds): " + bulk.join(", ") : ""); };
+        const jobsOf = (u) => { const a = aud[String(u).toLowerCase()] || {}; const parts = ["r", "b", "k", "p", "c", "x", "u"].filter((k) => a[k]?.length).map((k) => `${ACT_NAME[k]}: ${a[k].slice(0, 12).join(", ")}${a[k].length > 12 ? " +" + (a[k].length - 12) + " more" : ""}`); const bulk = ACTS.filter((k) => a.bulk?.[k]).map((k) => `${a.bulk[k]} ${a.bulk[k] === 1 ? ACT_ONE[k] || ACT_NAME[k] : ACT_NAME[k]}`); return (parts.length ? "\n       today – " + parts.join("; ") : "") + (bulk.length ? "\n       not counted today (bulk saves – 3 or more jobs within seconds of each other): " + bulk.join(", ") : ""); };
         return [
           `Staff points since ${sn ? new Date(sn).toLocaleString("en-GB") : "not started"}${contribPending() ? " (reset waiting for the next update)" : ""}`,
           `  Values: raise ${W.r} · book ${W.b} · letter/call ${W.k} · price ${W.p} · close ${W.c} · clear ${W.x} · 1 per ${W.u4} other updates${W.bonus ? " · +1 / +2 for jobs with 3–5 / 6+ sales lines" : ""}`,
           ...recheckLines(W),
+          ...bulkLines(W),
           ...(st.catchup ? [`  Re-reading today's jobs from ${new Date(contrib?.since || 0).toLocaleTimeString("en-GB")} so every board counts the same: ${st.catchup.left} jobs left (the board keeps its current scores until it's done)`] : []),
           `  Quick check (every ${st.every || schedule.activitySecs || 20}s): ${st.overlay?.at ? "last revenue update from it " + t(st.overlay.at) + " (" + st.overlay.jobs + " jobs) · " : ""}jobs-touched search ${t(st.scanAt)}${st.scanRows != null ? ` · ${st.scanRows} jobs touched` : ""}${st.scanMs ? ` · MRI took ${(st.scanMs / 1000).toFixed(1)}s` : ""} · ${st.reads ?? 0} job logs read · ${st.queue ?? 0} waiting · MRI's clock ${Math.abs(st.clock || 0) < 1500 ? "matches this PC" : (st.clock > 0 ? "+" : "−") + Math.round(Math.abs(st.clock) / 1000) + "s vs this PC (allowed for)"}${st.err ? " · last problem: " + st.err : ""}`,
           ...contribRows(d.month).slice(0, 60).map(([u, v], i) => `  ${String(i + 1).padStart(2)}. ${person(u)}: ${v.pts} = ${actFull(v.t)}${jobsOf(u)}`),
@@ -2777,9 +2796,26 @@ window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin"
   window.Insights?.init(); window.ContractLog?.init();
   $("board").addEventListener("click", (e) => { const row = e.target.closest(".row"); if (row?.dataset.name && window.ContractLog) window.ContractLog.open(row.dataset.name); }); // the value check (no PIN)
   $("ops").addEventListener("click", (e) => { const row = e.target.closest(".row"); const key = (row?.dataset.key || "").replace(/^o:/, ""); if (key && window.Insights) window.Insights.open(key); });
-  const insState = async () => { $("insState").textContent = (await window.Insights.isOpen()) ? "Unlocked on this PC." : "Locked on this PC."; $("insWarn").hidden = !window.Insights.isDefaultPin?.(); };
-  $("insChange").onclick = async () => { $("insMsg").textContent = ""; try { await window.Insights.changePin($("insCur").value, $("insNew").value); $("insCur").value = $("insNew").value = ""; $("insMsg").textContent = "PIN changed" + (window.BoardSync?.role() !== "off" ? " on every board." : "."); } catch (e) { $("insMsg").textContent = e.message; } insState(); };
+  const insState = async () => { const unset = !!window.Insights.isUnset?.(); $("insState").textContent = unset ? "No PIN set – the private views are locked." : (await window.Insights.isOpen()) ? "Unlocked on this PC." : "Locked on this PC."; $("insWarn").hidden = !unset; $("insChange").textContent = unset ? "Set PIN" : "Change PIN"; $("insCur").disabled = unset; };
+  $("insChange").onclick = async () => { $("insMsg").textContent = ""; const first = !!window.Insights.isUnset?.(); try { await window.Insights.changePin($("insCur").value, $("insNew").value); $("insCur").value = $("insNew").value = ""; $("insMsg").textContent = (first ? "PIN set" : "PIN changed") + (window.BoardSync?.role() !== "off" ? " on every board." : "."); } catch (e) { $("insMsg").textContent = e.message; } insState(); };
   $("insLockPc").onclick = async () => { await window.Insights.lock(); $("insMsg").textContent = "Locked."; insState(); };
+  // (2.51.0 – Sureserve AI Secure Coding Standard 5.12.13) someone's data deleted on request, and how long monthly scores are kept
+  function fgFill() {
+    const keys = new Set([...Object.keys(contrib?.names || {}), ...Object.values(contrib?.days || {}).flatMap((d) => Object.keys(d || {})), ...Object.values(contrib?.months || {}).flatMap((m) => Object.keys(m?.users || {}))].map((u) => String(u).toLowerCase()).filter((u) => u && !/^(administrator|mobile|interface|system)$/.test(u) && !(prefs.forget || {})[u]));
+    const list = [...keys].sort((a, b) => person(a).localeCompare(person(b)));
+    $("fgWho").innerHTML = `<option value="">Choose…</option>` + list.map((u) => `<option value="${esc(u)}">${esc(person(u))}</option>`).join("");
+    $("fgKeep").value = prefs.staffKeepMonths || 24; $("fgMsg").textContent = "";
+  }
+  $("fgGo").onclick = () => {
+    const u = $("fgWho").value; if (!u) { $("fgMsg").textContent = "Choose someone first."; return; }
+    window.Insights.unlock(async () => {
+      if (!confirm(`Delete all of ${person(u)}'s points data – every day's points and activity, their monthly scores and badges – on every board, and stop counting them?\n\nThis can't be undone.`)) return;
+      const ex = prefs.excludeBy ?? ["Mobile", "administrator"];
+      await window.MRIBoard.savePrefs({ forget: { ...(prefs.forget || {}), [u]: Date.now() }, excludeBy: ex.some((x) => String(x).trim().toLowerCase() === u) ? ex : [...ex, u] });
+      $("fgMsg").textContent = `Deleting ${person(u)}'s data – the PC that reads MRI does it within a minute, and every board follows.`; fgFill();
+    });
+  };
+  $("fgKeep").onchange = async () => { const n = Math.round(Number($("fgKeep").value)); if (!(n >= 1 && n <= 120)) { $("fgKeepMsg").textContent = "Between 1 and 120 months."; return; } await window.MRIBoard.savePrefs({ staffKeepMonths: n }); $("fgKeepMsg").textContent = `Monthly scores are kept for ${n} months.`; };
   // share between boards: connect this PC to the private GitHub repository
   $("syGo").onclick = async () => {
     const role = $("syRole").value, msg = $("syMsg");
