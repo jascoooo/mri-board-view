@@ -274,7 +274,7 @@
   .row.q-holo .nm{background:linear-gradient(90deg,#ffc9e6 0,#cdb8ff 18%,#a9e4ff 34%,#fff 46%,#fff 54%,#b9f5d9 66%,#ffe9a3 82%,#ffc9e6 100%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:qHolo 4.5s linear infinite;filter:drop-shadow(0 0 .35rem rgba(205,175,255,.45))}
   .row.q-holo:not(.won)::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(100deg,transparent 0,rgba(214,186,255,.08) 30%,rgba(255,255,255,.2) 50%,rgba(186,232,255,.08) 70%,transparent 100%) no-repeat;background-size:40% 100%;background-position:-70% 0;animation:qSheen 6s ease-in-out infinite}
   @keyframes qSheen{0%,45%{background-position:-70% 0}100%{background-position:170% 0}}
-  /* the board's month (each runs to the 8th working day of the next) and the list of past months */
+  /* the board's month (each runs on until the next starts, on its 8th working day) and the list of past months */
   #month .mwin{font:600 .5em var(--body);letter-spacing:.04em;color:var(--text-secondary);vertical-align:middle;margin-left:.3rem;white-space:nowrap}
   #monthList{position:fixed;z-index:60;min-width:19rem;max-height:70vh;overflow:auto;background:#121a31;border:1px solid rgba(255,255,255,.14);border-radius:14px;box-shadow:0 1.2rem 3rem rgba(0,0,0,.55);padding:.45rem}
   #monthList .mlh{font:800 .68rem var(--body);letter-spacing:.12em;text-transform:uppercase;color:var(--text-secondary);padding:.35rem .6rem .45rem}
@@ -893,12 +893,15 @@
 //  - A month's REVENUE is still its own completed report (jobs completed 1st–last of that month), but the board keeps showing that
 //    month – and the time to reach its target runs on – until the end of the 8th working day of the next month, so jobs finished
 //    late in the month can still be completed and valued. November 2026 stays up until the end of Thu 10 Dec.
-//  - The STAFF POINTS, monthly medals and the podium follow the same window: a month's points are those earned from the day after
-//    its own 8th working day to the end of the next month's (so 1–10 Dec counts for November; December starts on Fri 11 Dec).
+//  - The STAFF POINTS, monthly medals and the podium follow the same window.
+//  - 2.52.11 (Jake, 10 Dec: "can the december points start from today? i think it was due to changeover tomorrow but should be today
+//    instead. adjust that for every month going forward"): from December 2026 a month STARTS ON its own 8th working day – the month
+//    before closes at the end of the 7th working day. November 2026 runs Thu 12 Nov → Wed 9 Dec (1–9 Dec count for November), December
+//    Thu 10 Dec → Tue 12 Jan, January 2027 Wed 13 Jan → … Months up to October 2026 keep the windows they had (closing on the 8th).
 //  - Working days: Monday to Friday, less the bank holidays of England and Wales.
 // Used by the MRI window (content.js), the boards (dashboard.js, badges.js, sync.js …) and the view-only page (inlined there).
 (() => {
-  const WD = 8;
+  const WD = 8; // (the 8th working day: the one a month starts on from December 2026, and closed on up to October 2026 – see closesOn)
   const pad = (n) => String(n).padStart(2, "0");
   const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const add = (key, n) => { const [y, m] = String(key).split("-").map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
@@ -933,19 +936,22 @@
     for (let d = 1; d <= 31; d++) { const x = new Date(y, m - 1, d, 12); if (x.getMonth() !== m - 1) break; if (isWork(x) && ++n === nth) return (wdMemo[id] = iso(x)); }
     return (wdMemo[id] = iso(new Date(y, m, 0, 12)));
   }
-  // the board's month for a day: up to and including its month's 8th working day it still belongs to the month before
-  const periodOf = (day) => { const s = String(day).slice(0, 10), m = s.slice(0, 7); return s <= workingDay(m) ? add(m, -1) : m; };
-  const closeDay = (key) => workingDay(add(key, 1)); // the last day of month M on the board: the 8th working day of M+1
-  const startDay = (key) => { const d = dayOf(workingDay(key)); d.setDate(d.getDate() + 1); return iso(d); }; // its first: the day after M's own 8th
+  // which working day of the next month a month closes on: the 8th up to October 2026; the 7th from November 2026, so each month from
+  // December 2026 starts on its own 8th working day (2.52.11)
+  const closesOn = (key) => (String(key) >= "2026-11" ? 7 : 8);
+  const closeDay = (key) => workingDay(add(key, 1), closesOn(key)); // the last day of month M on the board
+  const startDay = (key) => { const d = dayOf(closeDay(add(key, -1))); d.setDate(d.getDate() + 1); return iso(d); }; // its first: the day after the month before closes
+  // the board's month for a day: up to and including the day the month before closes, it still belongs to the month before
+  const periodOf = (day) => { const s = String(day).slice(0, 10), m = s.slice(0, 7); return s <= closeDay(add(m, -1)) ? add(m, -1) : m; };
   const now = () => periodOf(iso(new Date()));
   // working days from a to b (inclusive)
   const workDays = (a, b) => { let n = 0; for (let d = dayOf(a); iso(d) <= b; d.setDate(d.getDate() + 1)) if (isWork(d)) n++; return n; };
   const nice = (s, o = { weekday: "short", day: "numeric", month: "short" }) => dayOf(s).toLocaleDateString("en-GB", o);
   const label = (key) => new Date(String(key) + "-01T12:00:00").toLocaleDateString("en-GB", { month: "long", year: "numeric" });
-  window.MRIPeriod = { WD, iso, add, holidays: (y) => [...holidays(y)].sort(), isWork, workingDay, periodOf, closeDay, startDay, now, workDays, nice, label };
+  window.MRIPeriod = { WD, iso, add, holidays: (y) => [...holidays(y)].sort(), isWork, workingDay, closesOn, periodOf, closeDay, startDay, now, workDays, nice, label };
 })();
 
-window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin","version":"2.52.10"};
+window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin","version":"2.52.11"};
 // MRI Assist – the VIEW-ONLY board: the leaderboard as a normal web page that anyone with the link can watch – nothing to
 // install, no sign-in, nothing to click into. The PC that reads MRI (the TV) puts this page on a GitHub Pages site together
 // with the board's figures, ENCRYPTED. The key is in the link, after the "#", which a browser never sends anywhere, so the
@@ -1395,8 +1401,9 @@ window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin"
   const fmtFull = (n) => "£" + Math.round(n).toLocaleString("en-GB"); // to the pound, so even a small job visibly moves the total
   const fmtGBP = (n) => "£" + (n >= 999500 ? (n / 1e6).toFixed(2) + "m" : n >= 100000 ? (n / 1000).toFixed(0) + "k" : Math.round(n).toLocaleString("en-GB"));
   let data = null, targets = {}, schedule = {}, tableMode = false, page = 0, viewPrev = false, prefs = {};
-  // THE BOARD'S MONTH (period.js, Jake 26 Nov): a month stays on the board – and its target's time runs on – until the end of the
-  // 8th working day of the next month (accrued income); its revenue is still its own completed report. viewMonth: a past month
+  // THE BOARD'S MONTH (period.js, Jake 26 Nov): a month stays on the board – and its target's time runs on – into the next month
+  // (accrued income) until the next one starts on its 8th working day (2.52.11 – up to October 2026 the day after the 8th); its revenue
+  // is still its own completed report. viewMonth: a past month
   // picked from the month list (each one kept for good, with the targets it had when it closed: dash:months)
   const PER = window.MRIPeriod; let viewMonth = null, monthRecs = {};
   let contrib = null, contribResetAt = 0; // staff points worked out by the hidden MRI window (see content.js "STAFF POINTS")
@@ -2158,12 +2165,12 @@ window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin"
   function monthInfo(monthKey) {
     const [y, m] = (monthKey || "").split("-").map(Number); const now = new Date();
     const days = new Date(y, m, 0).getDate();
-    const isCurrent = monthKey === PER.now(); // (the month on the board – up to the 8th working day of the next)
+    const isCurrent = monthKey === PER.now(); // (the month on the board – until the next starts on its 8th working day)
     const day = now.getFullYear() === y && now.getMonth() + 1 === m ? now.getDate() : days; // (the per-day chart: its own calendar days)
     return { y, m, days, day, frac: day / days, isCurrent, from: PER.startDay(monthKey), close: PER.closeDay(monthKey), ...paceInfo(monthKey, isCurrent), label: new Date(y, m - 1, 1).toLocaleString("en-GB", { month: "long", year: "numeric" }) };
   }
   // "Expected by now": the share of the month's target we'd expect to have reached at this moment. The time to reach it runs from
-  // the 1st of the month to the end of the 8th working day of the next (Jake: "the timeframe to achieve the target"), working days
+  // the 1st of the month to its close in the next (Jake: "the timeframe to achieve the target"), working days
   // only (Monday to Friday, less bank holidays – period.js), and only the part of today's working hours that has passed.
   const isWorkDay = (d) => PER.isWork(d);
   function paceInfo(key, isCurrent) {
@@ -2263,7 +2270,7 @@ window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin"
     const src = source();
     const mi = monthInfo(src?.month || viewMonth || PER.now());
     $("btnMonth").textContent = viewMonth ? "Back to this month" : "Past months ▾";
-    $("month").innerHTML = `${esc(mi.label)} <small class="mwin">${mi.isCurrent ? `until ${esc(PER.nice(mi.close))}` : `closed ${esc(PER.nice(mi.close))}`}</small>`; // (each month runs to the 8th working day of the next)
+    $("month").innerHTML = `${esc(mi.label)} <small class="mwin">${mi.isCurrent ? `until ${esc(PER.nice(mi.close))}` : `closed ${esc(PER.nice(mi.close))}`}</small>`; // (each month runs on until the next starts, on its 8th working day)
     renderStatus();
     if (!src?.byContract) { $("tiles").innerHTML = ""; if (viewPrev) { $("board").innerHTML = `<div class="empty">No revenue figures kept for ${esc(mi.label)}.${viewMonth === prevKey() ? ` Open ⚙ Targets &amp; schedule and press "Load last month from MRI".` : ""}</div>`; $("ops").innerHTML = ""; $("daily").innerHTML = ""; return; } $("board").innerHTML = `<div class="empty">No figures yet. Open ⚙ Targets &amp; schedule, turn on automatic updates (or press Update now) with MRI signed in on this PC.</div>`; $("ops").innerHTML = ""; $("daily").innerHTML = ""; return; }
 
@@ -2606,7 +2613,7 @@ window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin"
     el = document.createElement("div"); el.id = "monthList"; el.style.top = Math.round(r.bottom + 6) + "px"; el.style.right = Math.round(innerWidth - r.right) + "px";
     const line = (m, now) => { const h = data?.history?.[m], v = h?.byContract ? Object.values(rollup(h.byContract).rows).reduce((a, x) => a + (h.hasValue ? V(x) : J(x)), 0) : null, pts = contrib?.months?.[m] ? monthRows(contrib.months[m]) : [];
       return `<button type="button" data-m="${now ? "" : esc(m)}"><b>${esc(PER.label(m))}</b><span>${now ? `on the board until ${esc(PER.nice(PER.closeDay(m)))}` : `${esc(PER.nice(PER.startDay(m), { day: "numeric", month: "short" }))} – ${esc(PER.nice(PER.closeDay(m), { day: "numeric", month: "short" }))}${v != null ? ` · ${h.hasValue ? fmtGBP(v) : fmtN(v) + " jobs"}` : ""}${pts.length ? ` · top: ${esc(person(pts[0][0]))}` : ""}`}</span></button>`; };
-    el.innerHTML = `<div class="mlh">Months</div>${line(cur, true)}${list.length ? list.map((m) => line(m)).join("") : `<p>Each month is kept here once it closes (the 8th working day of the next month).</p>`}`;
+    el.innerHTML = `<div class="mlh">Months</div>${line(cur, true)}${list.length ? list.map((m) => line(m)).join("") : `<p>Each month is kept here once it closes (the next month starts on its 8th working day).</p>`}`;
     document.body.appendChild(el);
     el.onclick = (ev) => { const b = ev.target.closest("button[data-m]"); if (b) pickMonth(b.dataset.m); };
     setTimeout(() => addEventListener("click", function off(ev) { if (!el.contains(ev.target)) { el.remove(); removeEventListener("click", off); } }), 0);
