@@ -951,7 +951,7 @@
   window.MRIPeriod = { WD, iso, add, holidays: (y) => [...holidays(y)].sort(), isWork, workingDay, closesOn, periodOf, closeDay, startDay, now, workDays, nice, label };
 })();
 
-window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin","version":"2.52.11"};
+window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin","version":"2.52.12"};
 // MRI Assist – the VIEW-ONLY board: the leaderboard as a normal web page that anyone with the link can watch – nothing to
 // install, no sign-in, nothing to click into. The PC that reads MRI (the TV) puts this page on a GitHub Pages site together
 // with the board's figures, ENCRYPTED. The key is in the link, after the "#", which a browser never sends anywhere, so the
@@ -1584,10 +1584,15 @@ window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin"
   const actText = (d) => ACTS.filter((k) => d[k] > 0).map((k) => (d[k] > 1 ? d[k] + " " + ACT_NAME[k] : ACT_ONE[k] || ACT_NAME[k])).join(" + ");
   const actFull = (t) => ACTS.filter((k) => t[k] > 0).map((k) => `${ACT_NAME[k]} ${fmtN(t[k])}${(k === "p" || k === "c") && (t[k + "1"] || t[k + "2"]) ? ` (${[t[k + "1"] ? t[k + "1"] + " with 3–5 lines" : "", t[k + "2"] ? t[k + "2"] + " with 6+" : ""].filter(Boolean).join(", ")})` : ""}`).join(" · ");
   const minus = (t, d) => { const o = { ...t }; for (const k of Object.keys(d || {})) o[k] = Math.max(0, (o[k] || 0) - d[k]); return o; };
-  function contribSince() {
+  // the heading over the staff points: the month's own dates (2.52.12 – Jake, 10 Dec: "the leaderboard still says contribution points
+  // since 18th november. this can be removed now"), with "counted from" only while the points started part-way through that month;
+  // a reset waiting for the next update still says when it was pressed
+  function contribSince(month) {
     const s = contribPending() ? contribResetAt : contrib?.since; if (!s) return "Points for raising, booking, pricing, closing and clearing jobs";
-    const d = new Date(s), today = d.toDateString() === new Date().toDateString();
-    return `Contribution points since ${today ? d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) + " today" : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}`;
+    const d = new Date(s), short = { day: "numeric", month: "short" };
+    if (contribPending()) { const today = d.toDateString() === new Date().toDateString(); return `Contribution points since ${today ? d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) + " today" : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}`; }
+    const m = month || monthNow();
+    return `Contribution points · ${PER.nice(PER.startDay(m), short)} – ${PER.nice(PER.closeDay(m), short)}${PER.periodOf(PER.iso(d)) === m ? " (counted from " + d.toLocaleDateString("en-GB", short) + ")" : ""}`;
   }
   function staffStats(src) {
     // jobs closed = who moved each job into Complete/Variation (byCloser, from v2.17.2); older months fall back to MRI's Completed By
@@ -1664,9 +1669,11 @@ window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin"
   }
   // a row's flair: the avatar ringed in the metal of this month's best points medal, a crown for last month's champion (and a silver
   // 2 or bronze 3 pinned to the avatar for last month's 2nd and 3rd – Jake: "make sure it's still prestigious"), a sheen on
-  // the row and the name for anyone holding a special medal, and beside the name their best gold and special medals – three at most
-  // (Jake: "only show on the leaderboard gold or special top 3 badges only so it doesn't get overcrowded"; the crown stands for last
-  // month's Champion, so that medal isn't repeated beside it)
+  // the row and the name for anyone holding a special medal, and beside the name their three most prestigious badges of gold or above
+  // (Jake: "only show on the leaderboard gold or special top 3 badges only so it doesn't get overcrowded"). A Champion is one of them for
+  // good (2.52.12 – Jake, 10 Dec: "whoever got champion can display as one of their front 3 badges on the direct leaderboard itself
+  // permanently. if they get it multiple times, it just stays looking the same"): one crown coin, whichever month and however many
+  // times – it used to be left off while the crown showed for last month's)
   function quirks(u) {
     const b = badgesD, got = b?.by?.[String(u || "").toLowerCase()]; if (!got || !b.defs) return null;
     const pm = b.month ? prevMonthOf(b.month) : "", ms = medalsOf(got, b.defs); let metal = 0;
@@ -1674,7 +1681,7 @@ window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin"
     for (const id of Object.keys(got)) { const [base, m] = id.split("@"), d = defs[base]; if (d?.cat === "month" && m === b.month) metal = Math.max(metal, METAL[d.m] || 0); }
     const crown = Object.keys(got).includes("top@" + pm), holo = ms.some((x) => x.d.m === "special" && (x.d.id !== "top" || x.m === pm));
     const pod = !pm ? 0 : got["second@" + pm] ? 2 : got["third@" + pm] ? 3 : 0;
-    const minis = ms.filter((x) => (x.d.m === "gold" || x.d.m === "special") && !(crown && x.d.id === "top" && x.m === pm)).slice(0, 3);
+    const minis = ms.filter((x) => x.d.m === "gold" || x.d.m === "special").slice(0, 3); // (best first – medalsOf: special before gold; within a metal Jake's own award, then Champion, then the streak and all-rounder, the day, month, total and sales medals, the hidden ones)
     return { cls: `${metal ? " q-" + ["", "bronze", "silver", "gold", "special"][metal] : ""}${holo ? " q-holo" : ""}`, crown, pod, pm, minis: minis.map((x) => [x.d, x.m]) };
   }
   const qSig = () => (badgesD?.month || "") + JSON.stringify(Object.keys(badgesD?.by || {}).sort().map((u) => { const q = quirks(u); return q ? u + q.cls + q.crown + q.pod + q.minis.map(([d, m]) => d.id + (m || "")).join() : ""; }));
@@ -2402,7 +2409,7 @@ window.MRIV={"repo":"jascoooo/mri-board-view","branch":"data","file":"board.bin"
     const rebased = !viewPrev && !!contrib?.since && !!memo.since && contrib.since !== memo.since; if (!viewPrev && contrib?.since) memo.since = contrib.since;
     if (rebased) for (const k of Object.keys(pend)) if (k.startsWith("o:")) delete pend[k];
     const opsEl = $("ops"), oldOps = first ? {} : tops(opsEl);
-    $("opsSub").textContent = viewPrev ? (prevPts ? `Contribution points, final · ${PER.nice(prevPts.from || PER.startDay(viewMonth), { day: "numeric", month: "short" })} – ${PER.nice(prevPts.to || PER.closeDay(viewMonth), { day: "numeric", month: "short" })}${prevPts.since && PER.periodOf(PER.iso(new Date(prevPts.since))) === viewMonth ? " (counted from " + new Date(prevPts.since).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + ")" : ""}` : "jobs closed + value increases (before points started)") : contribSince();
+    $("opsSub").textContent = viewPrev ? (prevPts ? `Contribution points, final · ${PER.nice(prevPts.from || PER.startDay(viewMonth), { day: "numeric", month: "short" })} – ${PER.nice(prevPts.to || PER.closeDay(viewMonth), { day: "numeric", month: "short" })}${prevPts.since && PER.periodOf(PER.iso(new Date(prevPts.since))) === viewMonth ? " (counted from " + new Date(prevPts.since).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + ")" : ""}` : "jobs closed + value increases (before points started)") : contribSince(src?.month);
     opsEl.innerHTML = ops.length ? ops.map(([n, v]) => { const key = "o:" + String(v.key || n).toLowerCase(), w = (v.pts / opMax) * 100, w0 = memo.w[key] ?? 0, txt = fmtN(v.pts);
       const was = memo.m[key] ?? 0;
       if (!first && !rebased && !viewPrev && v.t && v.pts > was) {
